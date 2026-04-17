@@ -1,0 +1,42 @@
+# Virtual environment
+venv/
+.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+*.egg
+
+# ML artifacts (large files)
+models/isolation_forest/*.joblib
+models/autoencoder/*.pt
+models/trend/*.joblib
+models/classifier/*.joblib
+data/raw/*.json
+
+# Environment
+.env
+.env.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+.DS_Store
+
+# AWS
+.aws/
+
+# Node (if any)
+node_modules/
+
+# Logs
+*.log
