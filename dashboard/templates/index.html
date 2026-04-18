@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Predictive Maintenance — Live Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+/* ── Reset & Variables ───────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg:        #080b10;
+  --surface:   #0e1218;
+  --surface2:  #141a22;
+  --border:    #1c2530;
+  --green:     #00ff88;
+  --blue:      #00aaff;
+  --yellow:    #ffcc00;
+  --orange:    #ff8800;
+  --red:       #ff3355;
+  --dim:       #4a5568;
+  --text:      #c8d0dc;
+  --text-dim:  #6b7a8d;
+  --mono:      'Share Tech Mono', 'Courier New', monospace;
+  --sans:      'Inter', 'Segoe UI', sans-serif;
+  --radius:    8px;
+}
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+/* ── Scrollbar ───────────────────────────────── */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+/* ── Header ──────────────────────────────────── */
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 28px;
+  background: linear-gradient(90deg, #0a0d14 0%, #0e1520 100%);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  backdrop-filter: blur(10px);
+}
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--green);
+}
+.logo-icon { font-size: 1.4rem; }
+.logo span { color: var(--text-dim); font-weight: 400; font-size: 0.9rem; }
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.clock {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  color: var(--dim);
+  letter-spacing: 0.05em;
+}
+.conn-indicator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: var(--dim);
+  font-family: var(--mono);
+}
+.conn-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--dim);
+  transition: background 0.3s;
+}
+.conn-dot.live { background: var(--green); animation: blink 1.5s ease infinite; }
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.3; }
+}
+
+/* ── Status Bar ──────────────────────────────── */
+.status-bar {
+  display: flex;
+  gap: 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+.stat-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 28px;
+  border-right: 1px solid var(--border);
+  min-width: 130px;
+  gap: 2px;
+}
+.stat-label {
+  font-size: 0.62rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.stat-value {
+  font-family: var(--mono);
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.stat-value.green  { color: var(--green); }
+.stat-value.yellow { color: var(--yellow); }
+.stat-value.orange { color: var(--orange); }
+.stat-value.red    { color: var(--red); }
+
+/* ── Main Layout ─────────────────────────────── */
+.main {
+  display: grid;
+  grid-template-columns: 1fr 340px;
+  gap: 0;
+  min-height: calc(100vh - 105px);
+}
+
+/* ── Machine Grid ────────────────────────────── */
+.machine-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1px;
+  background: var(--border);
+  align-content: start;
+  border-right: 1px solid var(--border);
+}
+
+/* ── Machine Card ────────────────────────────── */
+.card {
+  background: var(--surface);
+  padding: 20px;
+  transition: background 0.3s;
+  position: relative;
+  overflow: hidden;
+}
+.card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 3px;
+  background: var(--green);
+  transition: background 0.3s;
+}
+.card.watch::before    { background: var(--blue); }
+.card.warning::before  { background: var(--yellow); }
+.card.critical::before { background: var(--orange); }
+.card.emergency::before {
+  background: var(--red);
+  animation: slide-glow 0.8s ease infinite alternate;
+}
+@keyframes slide-glow {
+  from { box-shadow: 0 0 8px var(--red); }
+  to   { box-shadow: 0 0 20px var(--red); }
+}
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+.machine-name {
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #fff;
+}
+.machine-sub {
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  color: var(--text-dim);
+  margin-top: 3px;
+}
+/* ── Risk Badge ──────────────────────────────── */
+.badge {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid;
+}
+.badge.healthy  { background: rgba(0,255,136,0.1);  color: var(--green);  border-color: rgba(0,255,136,0.3); }
+.badge.watch    { background: rgba(0,170,255,0.1);  color: var(--blue);   border-color: rgba(0,170,255,0.3); }
+.badge.warning  { background: rgba(255,204,0,0.1);  color: var(--yellow); border-color: rgba(255,204,0,0.3); }
+.badge.critical { background: rgba(255,136,0,0.1);  color: var(--orange); border-color: rgba(255,136,0,0.3); }
+.badge.emergency {
+  background: rgba(255,51,85,0.15);
+  color: var(--red);
+  border-color: rgba(255,51,85,0.4);
+  animation: pulse-badge 0.8s ease infinite alternate;
+}
+@keyframes pulse-badge { from { opacity: 1; } to { opacity: 0.4; } }
+
+/* ── Risk Score Bar ──────────────────────────── */
+.risk-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.risk-label {
+  font-size: 0.65rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  white-space: nowrap;
+  width: 65px;
+  flex-shrink: 0;
+}
+.risk-bar-wrap {
+  flex: 1;
+  background: var(--surface2);
+  border-radius: 3px;
+  height: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.risk-bar {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.6s ease, background 0.4s;
+  background: var(--green);
+  width: 0%;
+}
+.risk-val {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #fff;
+  width: 38px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+/* ── Metrics Grid ────────────────────────────── */
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.metric {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 10px 8px;
+}
+.metric-label {
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin-bottom: 4px;
+}
+.metric-value {
+  font-family: var(--mono);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #fff;
+  transition: color 0.3s;
+}
+.metric-unit {
+  font-size: 0.6rem;
+  color: var(--text-dim);
+  margin-left: 2px;
+}
+.metric-value.warn { color: var(--yellow); }
+.metric-value.crit { color: var(--red); }
+
+/* ── Info Row ────────────────────────────────── */
+.info-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.info-chip {
+  flex: 1;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+}
+.info-chip-label {
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin-bottom: 3px;
+}
+.info-chip-value {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: #fff;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.info-chip-value.rul-low  { color: var(--red); }
+.info-chip-value.rul-mid  { color: var(--yellow); }
+.info-chip-value.rul-ok   { color: var(--green); }
+
+/* ── Sparkline Chart ─────────────────────────── */
+.chart-wrap {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px 8px;
+  margin-bottom: 10px;
+}
+.chart-label {
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+.chart-wrap canvas { display: block; }
+
+/* ── Card Footer ─────────────────────────────── */
+.card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.ts {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  color: var(--text-dim);
+}
+.alert-count-chip {
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: rgba(255,51,85,0.12);
+  color: var(--red);
+  border: 1px solid rgba(255,51,85,0.2);
+}
+.alert-count-chip.zero {
+  background: rgba(74,85,104,0.15);
+  color: var(--dim);
+  border-color: var(--border);
+}
+
+/* ── Right Panel (Alert Feed) ────────────────── */
+.right-panel {
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 105px);
+  position: sticky;
+  top: 105px;
+  overflow: hidden;
+}
+.panel-header {
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+.panel-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+.panel-count {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--text-dim);
+}
+.alert-feed {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.no-alerts {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--text-dim);
+  font-size: 0.78rem;
+  font-family: var(--mono);
+  text-align: center;
+  padding: 20px;
+}
+/* ── Alert Item ──────────────────────────────── */
+.alert-item {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  border-left: 3px solid var(--dim);
+  transition: border-color 0.3s;
+  animation: fadeIn 0.3s ease;
+}
+@keyframes fadeIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.alert-item.warning  { border-left-color: var(--yellow); }
+.alert-item.critical { border-left-color: var(--orange); }
+.alert-item.emergency { border-left-color: var(--red); }
+.alert-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 5px;
+}
+.alert-machine {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #fff;
+}
+.alert-badge {
+  font-family: var(--mono);
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 3px;
+}
+.alert-badge.warning  { background: rgba(255,204,0,0.15);  color: var(--yellow); }
+.alert-badge.critical { background: rgba(255,136,0,0.15);  color: var(--orange); }
+.alert-badge.emergency { background: rgba(255,51,85,0.15); color: var(--red); }
+.alert-reason {
+  font-size: 0.7rem;
+  color: var(--text-dim);
+  line-height: 1.4;
+  margin-bottom: 5px;
+  word-break: break-word;
+}
+.alert-time {
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  color: var(--dim);
+}
+
+/* ── Emergency Call Button ────────────────────── */
+.emergency-call-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: linear-gradient(90deg, #0a0d14 0%, #0e1520 100%);
+  border-top: 2px solid var(--red);
+  padding: 12px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  z-index: 200;
+  box-shadow: 0 -4px 20px rgba(0,0,0,0.5);
+}
+.call-btn {
+  background: linear-gradient(135deg, var(--red) 0%, #cc0033 100%);
+  color: #fff;
+  border: 2px solid rgba(255,51,85,0.5);
+  padding: 12px 32px;
+  border-radius: 8px;
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 0.3s;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 4px 15px rgba(255,51,85,0.3);
+}
+.call-btn:hover {
+  background: linear-gradient(135deg, #ff4466 0%, #ff0033 100%);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(255,51,85,0.5);
+}
+.call-btn:active {
+  transform: translateY(0);
+}
+.call-btn:disabled {
+  background: var(--surface2);
+  color: var(--dim);
+  border-color: var(--border);
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.call-btn-icon {
+  font-size: 1.2rem;
+  animation: ring 2s ease infinite;
+}
+@keyframes ring {
+  0%, 100% { transform: rotate(0deg); }
+  10%, 30% { transform: rotate(-15deg); }
+  20%, 40% { transform: rotate(15deg); }
+}
+.call-status {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  padding: 8px 16px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.call-status.success {
+  color: var(--green);
+  border-color: rgba(0,255,136,0.3);
+  background: rgba(0,255,136,0.1);
+}
+.call-status.error {
+  color: var(--red);
+  border-color: rgba(255,51,85,0.3);
+  background: rgba(255,51,85,0.1);
+}
+</style>
+</head>
+<body>
+
+<!-- ── Header ──────────────────────────────────── -->
+<header>
+  <div class="logo">
+    <span class="logo-icon">🏭</span>
+    PREDICTIVE MAINTENANCE
+    <span>— Live Agent Dashboard</span>
+  </div>
+  <div class="header-right">
+    <div class="conn-indicator">
+      <div class="conn-dot" id="conn-dot"></div>
+      <span id="conn-label">Connecting…</span>
+    </div>
+    <div class="clock" id="clock">--:--:--</div>
+  </div>
+</header>
+
+<!-- ── Status Bar ────────────────────────────────── -->
+<div class="status-bar">
+  <div class="stat-pill">
+    <span class="stat-label">Machines Online</span>
+    <span class="stat-value green" id="stat-online">4</span>
+  </div>
+  <div class="stat-pill">
+    <span class="stat-label">Total Alerts</span>
+    <span class="stat-value" id="stat-alerts">0</span>
+  </div>
+  <div class="stat-pill">
+    <span class="stat-label">Emergencies</span>
+    <span class="stat-value red" id="stat-emerg">0</span>
+  </div>
+  <div class="stat-pill">
+    <span class="stat-label">Critical</span>
+    <span class="stat-value orange" id="stat-crit">0</span>
+  </div>
+  <div class="stat-pill">
+    <span class="stat-label">Warnings</span>
+    <span class="stat-value yellow" id="stat-warn">0</span>
+  </div>
+  <div class="stat-pill">
+    <span class="stat-label">Last Update</span>
+    <span class="stat-value" id="stat-update" style="font-size:0.75rem">—</span>
+  </div>
+</div>
+
+<!-- ── Main Layout ──────────────────────────────── -->
+<div class="main">
+
+  <!-- ── Machine Cards ── -->
+  <div class="machine-grid" id="machine-grid">
+    {% for machine in machines %}
+    <div class="card healthy" id="card-{{ machine }}">
+      <div class="card-header">
+        <div>
+          <div class="machine-name">{{ machine }}</div>
+          <div class="machine-sub">agent pipeline → action_queue</div>
+        </div>
+        <div class="badge healthy" id="badge-{{ machine }}">HEALTHY</div>
+      </div>
+
+      <!-- Risk Score Bar -->
+      <div class="risk-row">
+        <div class="risk-label">Risk Score</div>
+        <div class="risk-bar-wrap">
+          <div class="risk-bar" id="riskbar-{{ machine }}"></div>
+        </div>
+        <div class="risk-val" id="riskscore-{{ machine }}">0</div>
+      </div>
+
+      <!-- Metrics -->
+      <div class="metrics">
+        <div class="metric">
+          <div class="metric-label">Temp</div>
+          <div class="metric-value" id="temp-{{ machine }}">—<span class="metric-unit">°C</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Vibration</div>
+          <div class="metric-value" id="vib-{{ machine }}">—<span class="metric-unit">mm/s</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">RPM</div>
+          <div class="metric-value" id="rpm-{{ machine }}">—<span class="metric-unit">rpm</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Current</div>
+          <div class="metric-value" id="cur-{{ machine }}">—<span class="metric-unit">A</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Pressure</div>
+          <div class="metric-value" id="pres-{{ machine }}">—<span class="metric-unit">bar</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Anomaly</div>
+          <div class="metric-value" id="anom-{{ machine }}">—</div>
+        </div>
+      </div>
+
+      <!-- Info Row -->
+      <div class="info-row">
+        <div class="info-chip">
+          <div class="info-chip-label">Failure Mode</div>
+          <div class="info-chip-value" id="fmode-{{ machine }}">healthy</div>
+        </div>
+        <div class="info-chip">
+          <div class="info-chip-label">RUL</div>
+          <div class="info-chip-value rul-ok" id="rul-{{ machine }}">999h</div>
+        </div>
+      </div>
+
+      <!-- Sparkline -->
+      <div class="chart-wrap">
+        <div class="chart-label">Vibration trend (last 60 readings)</div>
+        <canvas id="chart-{{ machine }}" height="50"></canvas>
+      </div>
+
+      <!-- Footer -->
+      <div class="card-footer">
+        <div class="ts" id="ts-{{ machine }}">Waiting for data…</div>
+        <div class="alert-count-chip zero" id="acount-{{ machine }}">0 alerts</div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- ── Alert Feed Panel ── -->
+  <div class="right-panel">
+    <div class="panel-header">
+      <div class="panel-title">🚨 Alert Feed</div>
+      <div class="panel-count" id="feed-count">0 alerts</div>
+    </div>
+    <div class="alert-feed" id="alert-feed">
+      <div class="no-alerts">No alerts yet.<br>Waiting for agent pipeline…</div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Emergency Call Button ──────────────────────── -->
+<div class="emergency-call-bar">
+  <button class="call-btn" id="emergency-call-btn" onclick="makeEmergencyCall()">
+    <span class="call-btn-icon">📞</span>
+    Emergency Call Admin
+  </button>
+  <div class="call-status" id="call-status" style="display: none;"></div>
+</div>
+
+<script>
+// ── Constants ──────────────────────────────────────────────────────────────
+const MACHINES = {{ machines | tojson }};
+const LEVEL_COLOR = {
+  healthy:   "#00ff88",
+  watch:     "#00aaff",
+  warning:   "#ffcc00",
+  critical:  "#ff8800",
+  emergency: "#ff3355",
+};
+
+// ── Chart.js Sparklines ────────────────────────────────────────────────────
+const charts = {};
+MACHINES.forEach(mid => {
+  const ctx = document.getElementById(`chart-${mid}`).getContext("2d");
+  charts[mid] = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: [],
+      datasets: [{
+        data: [],
+        borderColor: "#00ff88",
+        borderWidth: 1.5,
+        pointRadius: 0,
+        tension: 0.4,
+        fill: true,
+        backgroundColor: "rgba(0,255,136,0.06)",
+      }]
+    },
+    options: {
+      responsive: true,
+      animation: false,
+      plugins: { legend: { display: false }, tooltip: { enabled: false } },
+      scales: {
+        x: { display: false },
+        y: {
+          display: true,
+          grid: { color: "rgba(255,255,255,0.04)" },
+          ticks: {
+            color: "#4a5568",
+            font: { size: 9, family: "'Share Tech Mono', monospace" },
+            maxTicksLimit: 3,
+          },
+          border: { display: false },
+        }
+      }
+    }
+  });
+});
+
+// ── Update chart colour based on risk level ────────────────────────────────
+function updateChartColor(mid, level) {
+  const color = LEVEL_COLOR[level] || "#00ff88";
+  const ds = charts[mid].data.datasets[0];
+  ds.borderColor = color;
+  ds.backgroundColor = color.replace(")", ",0.07)").replace("rgb", "rgba");
+}
+
+// ── Apply state to a card ──────────────────────────────────────────────────
+function applyState(mid, s) {
+  const level = (s.risk_level || "healthy").toLowerCase();
+
+  // Card class + top bar
+  const card = document.getElementById(`card-${mid}`);
+  if (card) card.className = `card ${level}`;
+
+  // Badge
+  const badge = document.getElementById(`badge-${mid}`);
+  if (badge) { badge.className = `badge ${level}`; badge.textContent = level.toUpperCase(); }
+
+  // Risk bar
+  const bar   = document.getElementById(`riskbar-${mid}`);
+  const score = document.getElementById(`riskscore-${mid}`);
+  if (bar) {
+    bar.style.width      = `${Math.min(s.risk_score || 0, 100)}%`;
+    bar.style.background = LEVEL_COLOR[level] || "#00ff88";
+  }
+  if (score) score.textContent = (s.risk_score || 0).toFixed(1);
+
+  // Metrics
+  const setMetric = (id, val, unit, warnFn) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const cls = warnFn ? warnFn(val) : "";
+    el.className = `metric-value${cls ? " " + cls : ""}`;
+    el.innerHTML = `${val}<span class="metric-unit">${unit}</span>`;
+  };
+  setMetric(`temp-${mid}`,  (s.temperature_C  || 0).toFixed(1), "°C",  v => v > 100 ? "crit" : v > 85 ? "warn" : "");
+  setMetric(`vib-${mid}`,   (s.vibration_mm_s || 0).toFixed(2), "mm/s",v => v > 5 ? "crit" : v > 3 ? "warn" : "");
+  setMetric(`rpm-${mid}`,   (s.rpm            || 0).toFixed(0), "rpm",  null);
+  setMetric(`cur-${mid}`,   (s.current_A      || 0).toFixed(1), "A",    v => v > 22 ? "crit" : v > 18 ? "warn" : "");
+  setMetric(`pres-${mid}`,  (s.pressure_bar   || 0).toFixed(2), "bar",  null);
+
+  // Anomaly score
+  const anomEl = document.getElementById(`anom-${mid}`);
+  if (anomEl) {
+    const av = (s.anomaly_score || 0);
+    anomEl.className = `metric-value${av > 0.7 ? " crit" : av > 0.5 ? " warn" : ""}`;
+    anomEl.textContent = av.toFixed(2);
+  }
+
+  // Failure mode + RUL
+  const fmEl = document.getElementById(`fmode-${mid}`);
+  if (fmEl) fmEl.textContent = s.failure_mode || "healthy";
+
+  const rulEl = document.getElementById(`rul-${mid}`);
+  if (rulEl) {
+    const rul = s.rul_hours || 999;
+    rulEl.className = `info-chip-value ${rul < 2 ? "rul-low" : rul < 10 ? "rul-mid" : "rul-ok"}`;
+    rulEl.textContent = rul >= 999 ? "—" : `${rul.toFixed(1)}h`;
+  }
+
+  // Sparkline
+  if (s.history && s.history.length > 0) {
+    const chart = charts[mid];
+    const vals  = s.history.map(h => h.vibration_mm_s || 0);
+    const lbls  = s.history.map((_, i) => i);
+    chart.data.labels            = lbls;
+    chart.data.datasets[0].data  = vals;
+    updateChartColor(mid, level);
+    chart.update("none");
+  }
+
+  // Alert count
+  const acEl = document.getElementById(`acount-${mid}`);
+  if (acEl) {
+    const cnt = s.alert_count || 0;
+    acEl.className   = `alert-count-chip${cnt === 0 ? " zero" : ""}`;
+    acEl.textContent = `${cnt} alert${cnt !== 1 ? "s" : ""}`;
+  }
+
+  // Timestamp
+  const tsEl = document.getElementById(`ts-${mid}`);
+  if (tsEl && s.last_updated) {
+    tsEl.textContent = new Date(s.last_updated).toLocaleTimeString();
+  }
+}
+
+// ── Update status bar ──────────────────────────────────────────────────────
+function updateStatusBar(states, alertCount) {
+  let emergencies = 0, criticals = 0, warnings = 0;
+  Object.values(states).forEach(s => {
+    const l = (s.risk_level || "").toLowerCase();
+    if (l === "emergency") emergencies++;
+    else if (l === "critical") criticals++;
+    else if (l === "warning") warnings++;
+  });
+  document.getElementById("stat-alerts").textContent = alertCount;
+  document.getElementById("stat-emerg").textContent  = emergencies;
+  document.getElementById("stat-crit").textContent   = criticals;
+  document.getElementById("stat-warn").textContent   = warnings;
+  document.getElementById("stat-update").textContent = new Date().toLocaleTimeString();
+
+  // Colour emergencies red if > 0
+  const emergEl = document.getElementById("stat-emerg");
+  emergEl.className = `stat-value${emergencies > 0 ? " red" : ""}`;
+}
+
+// ── Render alert feed ──────────────────────────────────────────────────────
+let lastAlertCount = 0;
+function renderAlerts(alerts) {
+  const feed = document.getElementById("alert-feed");
+  const countEl = document.getElementById("feed-count");
+  countEl.textContent = `${alerts.length} alert${alerts.length !== 1 ? "s" : ""}`;
+
+  if (alerts.length === 0) {
+    feed.innerHTML = `<div class="no-alerts">No alerts yet.<br>Waiting for agent pipeline…</div>`;
+    return;
+  }
+
+  // Only re-render if count changed
+  if (alerts.length === lastAlertCount) return;
+  lastAlertCount = alerts.length;
+
+  feed.innerHTML = alerts.slice(0, 50).map(a => {
+    const lvl  = (a.risk_level || "watch").toLowerCase();
+    const time = a.timestamp ? new Date(a.timestamp).toLocaleTimeString() : "—";
+    return `
+      <div class="alert-item ${lvl}">
+        <div class="alert-top">
+          <span class="alert-machine">${a.machine_id}</span>
+          <span class="alert-badge ${lvl}">${lvl.toUpperCase()}</span>
+        </div>
+        <div class="alert-reason">${a.reason || "—"}</div>
+        <div class="alert-time">${time} · score ${(a.risk_score || 0).toFixed(1)}</div>
+      </div>`;
+  }).join("");
+}
+
+// ── SSE Connection ─────────────────────────────────────────────────────────
+let totalAlerts = 0;
+function connectSSE() {
+  const es = new EventSource("/stream");
+  const dot   = document.getElementById("conn-dot");
+  const label = document.getElementById("conn-label");
+
+  es.onopen = () => {
+    dot.className   = "conn-dot live";
+    label.textContent = "Live";
+  };
+
+  es.onmessage = e => {
+    try {
+      const states = JSON.parse(e.data);
+      MACHINES.forEach(mid => {
+        if (states[mid]) applyState(mid, states[mid]);
+      });
+      updateStatusBar(states, totalAlerts);
+    } catch {}
+  };
+
+  es.onerror = () => {
+    dot.className     = "conn-dot";
+    label.textContent = "Reconnecting…";
+    es.close();
+    setTimeout(connectSSE, 3000);
+  };
+}
+connectSSE();
+
+// ── Poll Alert Feed ────────────────────────────────────────────────────────
+async function pollAlerts() {
+  try {
+    const res  = await fetch("/api/alerts");
+    const data = await res.json();
+    totalAlerts = data.count || 0;
+    renderAlerts(data.alerts || []);
+  } catch {}
+}
+setInterval(pollAlerts, 2000);
+pollAlerts();
+
+// ── Clock ──────────────────────────────────────────────────────────────────
+setInterval(() => {
+  document.getElementById("clock").textContent =
+    new Date().toLocaleTimeString();
+}, 1000);
+
+// ── Emergency Call Function ────────────────────────────────────────────────
+async function makeEmergencyCall() {
+  const btn = document.getElementById("emergency-call-btn");
+  const status = document.getElementById("call-status");
+  
+  // Disable button
+  btn.disabled = true;
+  btn.textContent = "Calling...";
+  status.style.display = "block";
+  status.className = "call-status";
+  status.textContent = "Initiating emergency call...";
+  
+  try {
+    const response = await fetch("/api/emergency-call", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        reason: "Manual emergency call triggered from dashboard",
+        timestamp: new Date().toISOString()
+      })
+    });
+    
+    const data = await response.json();
+    
+    if (response.ok && data.success) {
+      status.className = "call-status success";
+      status.textContent = `✓ Call initiated successfully! SID: ${data.call_sid || "N/A"}`;
+      
+      // Re-enable after 30 seconds
+      setTimeout(() => {
+        btn.disabled = false;
+        btn.innerHTML = '<span class="call-btn-icon">📞</span> Emergency Call Admin';
+        setTimeout(() => {
+          status.style.display = "none";
+        }, 3000);
+      }, 30000);
+    } else {
+      throw new Error(data.error || "Call failed");
+    }
+  } catch (error) {
+    status.className = "call-status error";
+    status.textContent = `✗ Error: ${error.message}`;
+    
+    // Re-enable after 5 seconds on error
+    setTimeout(() => {
+      btn.disabled = false;
+      btn.innerHTML = '<span class="call-btn-icon">📞</span> Emergency Call Admin';
+      setTimeout(() => {
+        status.style.display = "none";
+      }, 3000);
+    }, 5000);
+  }
+}
+</script>
+</body>
+</html>
